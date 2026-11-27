@@ -2,8 +2,23 @@
 
 const byId = id => document.getElementById(id);
 const storageKey = 'meu-full-body-v1';
-// Published images are keyed by the exact exercise name, including its variation.
-const exerciseReferences = new Map();
+const defaultRoutine = [
+  'Leg press 45°',
+  'Cadeira flexora',
+  'Elevação pélvica',
+  'Remada sentada',
+  'Supino na máquina'
+].map(name => ({ name, sets: 2, reps: '10–12' }));
+const exerciseKey = name => name.trim().toLocaleLowerCase('pt-BR');
+const exerciseReferences = new Map([
+  ['0% 0%', 'Pessoa com as costas apoiadas e os pés na plataforma inclinada do leg press.'],
+  ['50% 0%', 'Pessoa sentada na cadeira flexora, com apoio nas coxas e rolo junto aos tornozelos.'],
+  ['100% 0%', 'Pessoa com os ombros apoiados em um banco, os pés no chão e o quadril elevado.'],
+  ['0% 100%', 'Pessoa sentada de frente para a polia baixa, com o puxador próximo à cintura.'],
+  ['50% 100%', 'Pessoa com as costas apoiadas, empurrando as manoplas à frente do peito.']
+].map(([position, description], index) => [
+  exerciseKey(defaultRoutine[index].name), { position, description }
+]));
 const dateKey = (date = new Date()) =>
   [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(value => String(value).padStart(2, '0')).join('-');
 const dateValue = key => new Date(key + 'T12:00:00');
@@ -17,6 +32,7 @@ try {
 } catch {
   byId('error').hidden = false;
 }
+if (!state.routine.length) state.routine = defaultRoutine;
 
 function save() {
   try {
@@ -46,31 +62,26 @@ function renderProgress() {
     bar.max = total;
     bar.value = done;
   }
-  byId('open-setup').hidden = Boolean(total);
   byId('celebration').hidden = !total || done !== total;
   byId('progress').textContent = !total ? 'Adicione seus exercícios para começar.' :
     done === total ? 'Treino concluído! Napoleão comemora com você. ♡' : done + ' de ' + total + ' séries concluídas';
 }
 
 function renderReference(card, name) {
-  const reference = exerciseReferences.get(name.trim().toLocaleLowerCase('pt-BR'));
-  if (!reference) {
-    const placeholder = element('p', 'Imagem de referência pendente', card);
-    placeholder.className = 'reference placeholder';
-    return;
-  }
+  const reference = exerciseReferences.get(exerciseKey(name));
+  if (!reference) return;
   const button = element('button', '', card);
   button.className = 'reference';
   button.setAttribute('aria-label', 'Ampliar imagem de ' + name);
-  const image = element('img', '', button);
-  Object.assign(image, { src: reference.src, alt: reference.alt, loading: 'lazy' });
-  image.addEventListener('error', () => {
-    button.disabled = true;
-    button.textContent = 'Imagem de referência indisponível';
-  });
+  const thumbnail = element('span', '', button);
+  thumbnail.className = 'reference-art reference-thumb';
+  thumbnail.style.backgroundPosition = reference.position;
+  thumbnail.setAttribute('aria-hidden', 'true');
+  element('span', 'Ver imagem', button);
   button.addEventListener('click', () => {
     byId('reference-title').textContent = name;
-    Object.assign(byId('reference-image'), { src: reference.src, alt: reference.alt });
+    byId('reference-image').style.backgroundPosition = reference.position;
+    byId('reference-image').setAttribute('aria-label', reference.description);
     byId('reference-dialog').showModal();
   });
 }
@@ -87,10 +98,17 @@ function renderToday() {
   state.routine.forEach((exercise, index) => {
     const card = element('article', '', container);
     card.className = 'exercise';
-    element('h3', exercise.name, card);
-    element('p', seriesLabel(exercise.sets) + ' · ' + exercise.reps + ' repetições', card);
-    renderReference(card, exercise.name);
-    const label = element('label', 'Carga (kg) ', card);
+    const heading = element('div', '', card);
+    heading.className = 'exercise-heading';
+    const summary = element('div', '', heading);
+    element('h3', exercise.name, summary);
+    element('p', seriesLabel(exercise.sets) + ' · ' + exercise.reps + ' repetições', summary);
+    renderReference(heading, exercise.name);
+    const controls = element('div', '', card);
+    controls.className = 'exercise-controls';
+    const buttons = element('div', '', controls);
+    buttons.className = 'sets';
+    const label = element('label', 'Carga (kg)', controls);
     const load = element('input', '', label);
     load.type = 'number';
     load.min = '0';
@@ -108,8 +126,6 @@ function renderToday() {
         save();
       }
     });
-    const buttons = element('div', '', card);
-    buttons.className = 'sets';
     for (let set = 0; set < exercise.sets; set++) {
       const button = element('button', 'Série ' + (set + 1), buttons);
       button.setAttribute('aria-label', exercise.name + ', série ' + (set + 1));
@@ -117,6 +133,12 @@ function renderToday() {
       button.addEventListener('click', () => {
         const entry = record();
         entry.done[set] = !entry.done[set];
+        if (entry.done[set] && !state.cycle) {
+          state.cycle = today;
+          byId('cycle').value = today;
+          byId('week').textContent = 'Semana 1 de 8';
+          byId('week').hidden = false;
+        }
         button.setAttribute('aria-pressed', String(entry.done[set]));
         save();
         renderProgress();
@@ -155,21 +177,39 @@ byId('routine').addEventListener('submit', event => {
     alert('Preencha o nome e as repetições de todos os exercícios.');
     return;
   }
+  applyRoutine(routine, byId('cycle').value);
+});
+
+byId('use-default').addEventListener('click', () => {
+  for (const [index, exercise] of defaultRoutine.entries()) {
+    for (const field of ['name', 'sets', 'reps']) {
+      byId('routine').elements.namedItem(field + index).value = exercise[field];
+    }
+  }
+  byId('save-routine').focus();
+});
+
+function applyRoutine(routine, cycle) {
   const day = state.days[today];
   if (day) {
+    const unmatched = Object.values(day.exercises);
     const updated = {};
     for (const [index, exercise] of routine.entries()) {
-      const previous = Object.values(day.exercises).find(entry => entry.name === exercise.name);
-      if (previous) updated[index] = previous;
+      const match = unmatched.findIndex(entry => exerciseKey(entry.name) === exerciseKey(exercise.name));
+      if (match >= 0) {
+        const [entry] = unmatched.splice(match, 1);
+        updated[index] = { ...entry, name: exercise.name };
+      }
     }
+    unmatched.forEach((entry, index) => { updated['previous:' + index] = entry; });
     day.exercises = updated;
   }
   state.routine = routine;
-  state.cycle = byId('cycle').value;
+  state.cycle = cycle;
   save();
   renderToday();
   show('today');
-});
+}
 
 const entries = day => Object.values(day?.exercises ?? {}).filter(entry => entry.done.some(Boolean) || entry.load !== '');
 let selectedDay = today;
@@ -236,16 +276,27 @@ function show(view) {
     button.setAttribute('aria-pressed', String(active));
     byId(button.dataset.view).hidden = !active;
   }
+  if (view !== 'today') byId('workout-music').open = false;
   if (view === 'history') renderHistory();
   window.scrollTo(0, 0);
 }
 
+byId('workout-music').addEventListener('toggle', event => {
+  const player = byId('music-player');
+  if (event.currentTarget.open) {
+    const frame = element('iframe', '', player);
+    frame.title = 'Work Bitch — Britney Spears (player do YouTube)';
+    frame.src = 'https://www.youtube-nocookie.com/embed/ra-h_p-vD2s?playsinline=1';
+    frame.allow = 'encrypted-media; fullscreen; picture-in-picture';
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    frame.allowFullscreen = true;
+  } else {
+    player.replaceChildren();
+  }
+});
+
 document.querySelectorAll('[data-view]').forEach(button =>
   button.addEventListener('click', () => show(button.dataset.view)));
-byId('open-setup').addEventListener('click', () => {
-  show('setup');
-  byId('cycle').focus();
-});
 byId('month').addEventListener('change', () => {
   if (byId('month').value) selectedDay = byId('month').value + '-01';
   renderHistory();

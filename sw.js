@@ -1,7 +1,8 @@
-const cacheName = 'meu-full-body-v3';
+const cacheName = 'meu-full-body-v4';
 const files = [
   './', './index.html', './style.css', './app.js', './manifest.webmanifest',
-  './napoleao.png', './favicon.png', './apple-touch-icon.png', './icon-192.png', './icon-512.png'
+  './napoleao.png', './favicon.png', './apple-touch-icon.png', './icon-192.png', './icon-512.png',
+  './referencias.png'
 ];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache =>
