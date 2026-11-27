@@ -2,33 +2,47 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#fbe0ed">
-<title>Meu Full Body</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffdfef">
+<title>Susu Workout</title>
+<link rel="icon" type="image/png" sizes="32x32" href="./favicon.png">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="stylesheet" href="./style.css">
 <script defer src="./app.js"></script>
 </head>
 <body>
 <main>
-  <header>
-    <div><p id="date"></p><h1>Meu Full Body</h1><p id="week"></p></div>
-    <img src="./napoleao.png" width="115" height="124" alt="Napoleão, gatinho rosa de cachecol lilás">
+  <header class="masthead">
+    <div><h1>Susu <span>Workout</span></h1><p id="date"></p><p id="week" hidden></p></div>
+    <img src="./napoleao.png" width="108" height="117" alt="Napoleão, gatinho rosa de cachecol lilás">
   </header>
   <nav aria-label="Seções">
-    <button data-view="today" aria-pressed="true">Treino</button>
-    <button data-view="history" aria-pressed="false">Histórico</button>
-    <button data-view="setup" aria-pressed="false">Minha ficha</button>
+    <button data-view="today" aria-pressed="true"><span aria-hidden="true">♥</span>Treino</button>
+    <button data-view="history" aria-pressed="false"><span aria-hidden="true">▦</span>Histórico</button>
+    <button data-view="setup" aria-pressed="false"><span aria-hidden="true">✎</span>Minha ficha</button>
   </nav>
   <p id="error" role="alert" hidden>O navegador não conseguiu salvar seus dados.</p>
   <section id="today">
-    <div class="card"><h2>Treino do dia</h2><p id="progress" role="status"></p><div id="exercises"></div></div>
-    <div class="card"><h2>Descanso</h2>
-      <div class="timer"><output id="clock">1:00</output><label>Segundos <input id="seconds" type="number" min="1" max="3600" value="60"></label><button id="start">Iniciar</button><button id="stop">Parar</button></div>
+    <div class="card daily"><h2>Treino do dia</h2>
+      <p id="progress" role="status"></p>
+      <progress id="progress-bar" aria-label="Séries concluídas" hidden></progress>
+      <button id="open-setup" type="button">Montar minha ficha</button>
+      <div id="celebration" class="celebration" hidden>
+        <img src="./napoleao.png" width="52" height="56" alt="">
+        <span aria-hidden="true">♥</span>
+      </div>
+    </div>
+    <div class="card rest"><h2>Descanso</h2>
+      <div class="timer"><output id="clock" aria-live="off">1:00</output><label><span class="sr-only">Segundos de descanso</span><input id="seconds" type="number" inputmode="numeric" min="1" max="3600" value="60" required><span aria-hidden="true"> s</span></label><button id="start">Iniciar</button><button id="stop" disabled>Parar</button></div>
       <p id="timer-status" role="status"></p>
     </div>
+    <div id="exercises"></div>
   </section>
+  <dialog id="reference-dialog" aria-labelledby="reference-title">
+    <form method="dialog"><h2 id="reference-title"></h2><button autofocus aria-label="Fechar imagem">Fechar</button></form>
+    <img id="reference-image" alt="">
+  </dialog>
   <section id="history" hidden class="card">
     <h2>Histórico de treinos</h2><label>Mês <input id="month" type="month"></label>
     <div id="calendar" aria-label="Calendário do mês"></div><div id="records"></div>

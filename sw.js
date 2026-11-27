@@ -1,7 +1,11 @@
-const cacheName = 'meu-full-body-v1';
-const files = ['./', './index.html', './style.css', './app.js', './manifest.webmanifest', './napoleao.png', './icon-192.png', './icon-512.png'];
+const cacheName = 'meu-full-body-v3';
+const files = [
+  './', './index.html', './style.css', './app.js', './manifest.webmanifest',
+  './napoleao.png', './favicon.png', './apple-touch-icon.png', './icon-192.png', './icon-512.png'
+];
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)));
+  event.waitUntil(caches.open(cacheName).then(cache =>
+    cache.addAll(files.map(path => new Request(path, { cache: 'reload' })))));
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys
@@ -11,8 +15,10 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || !url.href.startsWith(self.registration.scope)) return;
-  event.respondWith(fetch(event.request).catch(async () => {
-    const cached = await caches.match(event.request);
-    return cached ?? (event.request.mode === 'navigate' ? await caches.match('./') : null) ?? Response.error();
+  event.respondWith(caches.open(cacheName).then(async cache => {
+    const cached = await cache.match(event.request);
+    if (cached) return cached;
+    return fetch(event.request).catch(async () =>
+      (event.request.mode === 'navigate' ? await cache.match('./') : null) ?? Response.error());
   }));
 });

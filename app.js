@@ -2,10 +2,13 @@
 
 const byId = id => document.getElementById(id);
 const storageKey = 'meu-full-body-v1';
+// Published images are keyed by the exact exercise name, including its variation.
+const exerciseReferences = new Map();
 const dateKey = (date = new Date()) =>
   [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(value => String(value).padStart(2, '0')).join('-');
 const dateValue = key => new Date(key + 'T12:00:00');
 const dateLabel = key => dateValue(key).toLocaleDateString('pt-BR');
+const seriesLabel = count => count + (count === 1 ? ' série' : ' séries');
 let today = dateKey();
 let state = { routine: [], cycle: '', days: {} };
 try {
@@ -37,14 +40,46 @@ function renderProgress() {
   const done = targets.reduce((count, exercise, index) =>
     count + (day[index]?.done ?? []).slice(0, exercise.sets).filter(Boolean).length, 0);
   const total = targets.reduce((count, exercise) => count + exercise.sets, 0);
-  byId('progress').textContent = !total ? 'Preencha Minha ficha para ver seu treino.' :
+  const bar = byId('progress-bar');
+  bar.hidden = !total;
+  if (total) {
+    bar.max = total;
+    bar.value = done;
+  }
+  byId('open-setup').hidden = Boolean(total);
+  byId('celebration').hidden = !total || done !== total;
+  byId('progress').textContent = !total ? 'Adicione seus exercícios para começar.' :
     done === total ? 'Treino concluído! Napoleão comemora com você. ♡' : done + ' de ' + total + ' séries concluídas';
+}
+
+function renderReference(card, name) {
+  const reference = exerciseReferences.get(name.trim().toLocaleLowerCase('pt-BR'));
+  if (!reference) {
+    const placeholder = element('p', 'Imagem de referência pendente', card);
+    placeholder.className = 'reference placeholder';
+    return;
+  }
+  const button = element('button', '', card);
+  button.className = 'reference';
+  button.setAttribute('aria-label', 'Ampliar imagem de ' + name);
+  const image = element('img', '', button);
+  Object.assign(image, { src: reference.src, alt: reference.alt, loading: 'lazy' });
+  image.addEventListener('error', () => {
+    button.disabled = true;
+    button.textContent = 'Imagem de referência indisponível';
+  });
+  button.addEventListener('click', () => {
+    byId('reference-title').textContent = name;
+    Object.assign(byId('reference-image'), { src: reference.src, alt: reference.alt });
+    byId('reference-dialog').showModal();
+  });
 }
 
 function renderToday() {
   byId('date').textContent = dateValue(today).toLocaleDateString('pt-BR', { dateStyle: 'full' });
   const ordinal = key => Date.parse(key + 'T00:00:00Z') / 86400000;
   const week = Math.floor((ordinal(today) - ordinal(state.cycle)) / 7) + 1;
+  byId('week').hidden = !state.cycle;
   byId('week').textContent = !state.cycle ? '' : week < 1 ? 'Ciclo começa em ' + dateLabel(state.cycle) :
     week > 8 ? 'Ciclo de oito semanas encerrado' : 'Semana ' + week + ' de 8';
   const container = byId('exercises');
@@ -53,19 +88,21 @@ function renderToday() {
     const card = element('article', '', container);
     card.className = 'exercise';
     element('h3', exercise.name, card);
-    element('p', exercise.sets + ' séries · ' + exercise.reps + ' repetições', card);
+    element('p', seriesLabel(exercise.sets) + ' · ' + exercise.reps + ' repetições', card);
+    renderReference(card, exercise.name);
     const label = element('label', 'Carga (kg) ', card);
     const load = element('input', '', label);
     load.type = 'number';
     load.min = '0';
     load.step = 'any';
+    load.inputMode = 'decimal';
     const initial = state.days[today]?.exercises[index];
     const record = () => {
       const day = state.days[today] ??= { exercises: {} };
       return day.exercises[index] ??= { name: exercise.name, load: '', done: [] };
     };
     load.value = initial?.load ?? '';
-    load.addEventListener('change', () => {
+    load.addEventListener('input', () => {
       if (load.validity.valid) {
         record().load = load.value;
         save();
@@ -179,7 +216,7 @@ function renderHistory() {
     const records = entries(state.days[selectedDay]);
     if (!records.length) element('p', 'Sem registros neste dia.', details);
     for (const record of records) {
-      element('p', record.name + ' · ' + record.done.filter(Boolean).length + ' séries' +
+      element('p', record.name + ' · ' + seriesLabel(record.done.filter(Boolean).length) +
         (record.load === '' ? '' : ' · ' + record.load + ' kg'), details);
     }
   }
@@ -200,10 +237,15 @@ function show(view) {
     byId(button.dataset.view).hidden = !active;
   }
   if (view === 'history') renderHistory();
+  window.scrollTo(0, 0);
 }
 
 document.querySelectorAll('[data-view]').forEach(button =>
   button.addEventListener('click', () => show(button.dataset.view)));
+byId('open-setup').addEventListener('click', () => {
+  show('setup');
+  byId('cycle').focus();
+});
 byId('month').addEventListener('change', () => {
   if (byId('month').value) selectedDay = byId('month').value + '-01';
   renderHistory();
@@ -211,33 +253,41 @@ byId('month').addEventListener('change', () => {
 byId('exercise-select').addEventListener('change', renderLoads);
 
 let deadline = 0;
+let remaining = Number(byId('seconds').value);
 function tick() {
   const current = dateKey();
   if (today !== current) {
     today = current;
     renderToday();
   }
-  const seconds = deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : Number(byId('seconds').value);
+  if (deadline) remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  const seconds = remaining;
   if (deadline && seconds === 0) {
     deadline = 0;
     byId('timer-status').textContent = 'Descanso concluído.';
+    byId('stop').disabled = true;
   }
   const formatted = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
   if (byId('clock').textContent !== formatted) byId('clock').textContent = formatted;
 }
+byId('seconds').addEventListener('input', () => {
+  if (!deadline && byId('seconds').validity.valid) remaining = Number(byId('seconds').value);
+});
 byId('start').addEventListener('click', () => {
   if (!byId('seconds').reportValidity() || !Number(byId('seconds').value)) return;
   deadline = Date.now() + Number(byId('seconds').value) * 1000;
+  byId('stop').disabled = false;
   byId('timer-status').textContent = '';
   tick();
 });
 byId('stop').addEventListener('click', () => {
   deadline = 0;
+  remaining = byId('seconds').validity.valid ? Number(byId('seconds').value) : 60;
+  byId('stop').disabled = true;
   byId('timer-status').textContent = 'Cronômetro parado.';
   tick();
 });
 document.addEventListener('visibilitychange', tick);
 setInterval(tick, 250);
 renderToday();
-if (!state.routine.length) show('setup');
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error);

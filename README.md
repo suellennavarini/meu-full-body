@@ -1,4 +1,4 @@
-# Meu Full Body
+# Susu Workout
 
 PWA de treino em português, com ficha configurável de cinco exercícios, registro por série, cargas, descanso, calendário e ciclo de oito semanas.
 

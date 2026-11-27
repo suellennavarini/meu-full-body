@@ -1,13 +1,13 @@
 {
-  "name": "Meu Full Body",
-  "short_name": "Full Body",
+  "name": "Susu Workout",
+  "short_name": "Susu Workout",
   "lang": "pt-BR",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#fff4f9",
-  "theme_color": "#fbe0ed",
+  "theme_color": "#ffdfef",
   "icons": [
     {
       "src": "./icon-192.png",
