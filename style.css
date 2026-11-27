@@ -1,0 +1,25 @@
+* { box-sizing: border-box; }
+body { margin: 0; color: #532643; background: #fff4f9; font: 1rem/1.5 system-ui, sans-serif; }
+main { max-width: 46rem; margin: auto; padding: 1rem 1rem 3rem; }
+header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 1rem; border-radius: 1.5rem; background: #fbe0ed; border: 1px solid #edbfd6; }
+header img { image-rendering: pixelated; object-fit: contain; }
+h1, h2, h3 { font-family: Georgia, serif; line-height: 1.15; margin: .2rem 0 .55rem; }
+h1 { font-size: clamp(2rem, 8vw, 3.25rem); }
+p { margin: .4rem 0; }
+nav, .timer, .sets { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+nav { margin: 1rem 0; }
+button, input, select { font: inherit; color: inherit; min-height: 2.75rem; border: 1px solid #b46a95; border-radius: .75rem; padding: .4rem .65rem; background: #fff; }
+button { cursor: pointer; }
+button[aria-pressed=true], form > button, #start { background: #813663; color: white; }
+:focus-visible { outline: 3px solid #6239a0; outline-offset: 2px; }
+.card { background: #fff; border: 1px solid #edbfd6; border-radius: 1.25rem; padding: 1rem; margin-bottom: .85rem; }
+.exercise, fieldset { border: 1px solid #efcadd; border-radius: .9rem; padding: .8rem; margin: .8rem 0; }
+.exercise label, fieldset label { display: block; margin-bottom: .55rem; }
+input[type=number] { width: 6rem; }
+fieldset input { max-width: 100%; }
+#clock { font-variant-numeric: tabular-nums; font-size: 1.65rem; min-width: 4rem; }
+#calendar { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: .22rem; text-align: center; margin: 1rem 0; }
+#calendar button { padding: .25rem 0; min-width: 0; }
+#calendar .logged { background: #fbe0ed; font-weight: bold; }
+#calendar button[aria-pressed=true] { background: #813663; }
+#records { margin-bottom: 1rem; }
