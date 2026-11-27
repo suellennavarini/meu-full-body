@@ -1,6 +1,6 @@
-const cacheName = 'meu-full-body-v4';
+const cacheName = 'meu-full-body-v5';
 const files = [
-  './', './index.html', './style.css', './app.js', './manifest.webmanifest',
+  './', './index.html', './style.css?v=4', './app.js?v=4', './manifest.webmanifest',
   './napoleao.png', './favicon.png', './apple-touch-icon.png', './icon-192.png', './icon-512.png',
   './referencias.png'
 ];
