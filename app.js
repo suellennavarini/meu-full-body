@@ -1,344 +1,158 @@
-'use strict';
-
-const byId = id => document.getElementById(id);
-const storageKey = 'meu-full-body-v1';
-const defaultRoutine = [
-  'Leg press 45°',
-  'Cadeira flexora',
-  'Elevação pélvica',
-  'Remada sentada',
-  'Supino na máquina'
-].map(name => ({ name, sets: 2, reps: '10–12' }));
-const exerciseKey = name => name.trim().toLocaleLowerCase('pt-BR');
-const exerciseReferences = new Map([
-  ['0% 0%', 'Pessoa com as costas apoiadas e os pés na plataforma inclinada do leg press.'],
-  ['50% 0%', 'Pessoa sentada na cadeira flexora, com apoio nas coxas e rolo junto aos tornozelos.'],
-  ['100% 0%', 'Pessoa com os ombros apoiados em um banco, os pés no chão e o quadril elevado.'],
-  ['0% 100%', 'Pessoa sentada de frente para a polia baixa, com o puxador próximo à cintura.'],
-  ['50% 100%', 'Pessoa com as costas apoiadas, empurrando as manoplas à frente do peito.']
-].map(([position, description], index) => [
-  exerciseKey(defaultRoutine[index].name), { position, description }
-]));
-const dateKey = (date = new Date()) =>
-  [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(value => String(value).padStart(2, '0')).join('-');
-const dateValue = key => new Date(key + 'T12:00:00');
-const dateLabel = key => dateValue(key).toLocaleDateString('pt-BR');
-const seriesLabel = count => count + (count === 1 ? ' série' : ' séries');
-let today = dateKey();
-let state = { routine: [], cycle: '', days: {} };
-try {
-  const data = localStorage.getItem(storageKey);
-  if (data) state = JSON.parse(data);
-} catch {
-  byId('error').hidden = false;
+"use strict";
+const $=id=>document.getElementById(id), KEY="meu-full-body-v2", OLD="meu-full-body-v1";
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dateKey=(d=new Date())=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,"0")).join("-");
+const fromDate=s=>new Date(s+"T12:00:00"), fmt=s=>fromDate(s).toLocaleDateString("pt-BR"), today=()=>dateKey();
+const dayName=s=>fromDate(s).toLocaleDateString("pt-BR",{weekday:"long"}), titleCase=s=>s[0].toUpperCase()+s.slice(1);
+const weekdays=["Domingo","Segunda-feira","Terça-feira","Quarta-feira","Quinta-feira","Sexta-feira","Sábado"];
+const defaultPlan=()=>Object.fromEntries(DAYS.filter(d=>d.type==="strength").map(d=>[d.id,d.exercises.map(id=>({id,sets:CATALOG[id].sets,reps:CATALOG[id].reps}))]));
+let state={version:2,plan:defaultPlan(),startDate:"",sessions:{},legacyDays:{},body:[],settings:{autoRest:true},activeId:null};
+try{const raw=localStorage.getItem(KEY);if(raw){const s=JSON.parse(raw);if(s?.version===2)state={...state,...s,settings:{...state.settings,...s.settings}};}else{const old=JSON.parse(localStorage.getItem(OLD)||"null");if(old?.days){state.legacyDays=old.days;state.legacyCycle=old.cycle||"";}}}catch(e){console.warn(e);}
+for(const d of DAYS.filter(d=>d.type==="strength"))if(!Array.isArray(state.plan[d.id])||state.plan[d.id].length!==5||state.plan[d.id].some(x=>!CATALOG[x.id]||!Number.isInteger(x.sets)||x.sets<1||x.sets>20))state.plan[d.id]=defaultPlan()[d.id];
+if(state.activeId&&!state.sessions[state.activeId])state.activeId=null;
+let view="today",focusDate=today(),selectedId=DAYS.find(d=>d.weekday===fromDate(focusDate).getDay()).id;
+let calendarMonth=today().slice(0,7),historyDate=today(),loadFilter="",timerDeadline=0,timerLeft=0,toastTimer=0,activeMode=false;
+const sessions=()=>Object.values(state.sessions),active=()=>state.sessions[state.activeId],dayById=id=>DAYS.find(d=>d.id===id);
+const sessionFor=(date,id)=>sessions().find(s=>s.date===date&&s.dayId===id&&s.status==="completed");
+const sessionId=()=>Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
+const weekStart=s=>{let d=fromDate(s);d.setDate(d.getDate()-((d.getDay()+6)%7));return d;};
+const weekNumber=(date=today())=>state.startDate?Math.max(1,Math.floor((Date.parse(date+"T00:00:00Z")-Date.parse(state.startDate+"T00:00:00Z"))/604800000)+1):1;
+const actualSets=(x,date)=>weekNumber(date)<=2?Math.min(2,x.sets):x.sets;
+const doneExercise=i=>i.sets.every(x=>x.done), sessionDone=s=>s.items?.reduce((a,i)=>a+i.sets.filter(x=>x.done).length,0)||0, sessionTotal=s=>s.items?.reduce((a,i)=>a+i.sets.length,0)||0;
+const planFor=(id,date=focusDate)=>(state.plan[id]||[]).map(x=>({...CATALOG[x.id],sets:actualSets(x,date),plannedSets:x.sets,reps:x.reps}));
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){toast("Não foi possível salvar. Verifique o armazenamento do navegador.");}}
+function toast(message){$("toast").textContent=message;$("toast").className="toast";$("toast").hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").hidden=true,3400);}
+persist();
+const icon=name=>'<svg aria-hidden="true" viewBox="0 0 24 24">'+({house:'<path d="M3 10.5 12 3l9 7.5v10H15v-6H9v6H3z"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18M8 14h2M14 14h2M8 18h2"/>',chart:'<path d="M4 20V10m8 10V4m8 16v-7M3 20h19"/>',back:'<path d="m15 18-6-6 6-6"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>'}[name]||'')+'</svg>';
+const action=(a,txt,cls="button",attr="")=>'<button type="button" class="'+cls+'" data-action="'+a+'" '+attr+'>'+txt+'</button>';
+const field=(label,control)=>'<label class="edit-field"><span class="label">'+label+'</span>'+control+'</label>';
+const input=(type,attrs)=>'<input type="'+type+'" '+attrs+'>',chev='<span class="chev" aria-hidden="true">›</span>';
+function phaseLabel(){let n=weekNumber();return !state.startDate?"Readaptação · semanas 1–2":n<=2?"Semana "+n+" · readaptação":n<=8?"Semana "+n+" de 8":"Ciclo concluído · reavalie quando quiser";}
+function exerciseRow(e,i,mode,day="",status=""){return '<button type="button" class="exercise-row '+status+'" data-action="'+mode+'" data-index="'+i+'" data-day="'+esc(day)+'"><span class="badge-square">'+(status.includes("completed")?"✓":String(i+1).padStart(2,"0"))+'</span><span class="grow"><strong>'+esc(e.name)+'</strong><small>'+esc(e.primary)+'</small></span>'+chev+'</button>';}
+function guide(e){return '<details class="help"><summary>Como executar '+chev+'</summary><div class="guide">'+[["Posição inicial",e.start],["Movimento",e.execution],["Respiração",e.breathing],["Erros comuns",e.errors],["Músculos secundários",e.secondary],["Padrão de movimento",e.pattern]].map(([label,v])=>'<div><b>'+label+'</b>'+esc(v)+'</div>').join("")+'<a href="https://www.youtube.com/results?search_query='+encodeURIComponent(e.name+" execução correta musculação demonstração")+'" target="_blank" rel="noopener noreferrer">Buscar demonstração do exercício</a><span class="tiny">Ajuste a amplitude ao seu conforto. Em caso de dor, interrompa e peça orientação presencial.</span></div></details>';}
+const segments=(n,done)=>'<div class="segments" aria-label="'+done+' de '+n+' exercícios concluídos">'+Array.from({length:n},(_,i)=>'<span class="'+(i<done?"done":"")+'"></span>').join("")+'</div>';
+function weekStrip(){let base=weekStart(today()),letters=["SEG","TER","QUA","QUI","SEX","SÁB","DOM"];return '<div class="week" aria-label="Treinos da semana">'+DAYS.map((d,i)=>{let date=new Date(base);date.setDate(date.getDate()+i);let key=dateKey(date);return '<button type="button" class="'+(sessionFor(key,d.id)?"completed ":"")+(d.type==="rest"?"rest":"")+'" data-action="select-day" data-day="'+d.id+'" data-date="'+key+'" aria-pressed="'+(selectedId===d.id)+'" aria-label="'+letters[i]+', '+fmt(key)+'"><span class="day-letter">'+letters[i]+'</span><span class="day-num">'+date.getDate()+'</span><span class="dot"></span></button>';}).join("")+'</div>';}
+function renderNav(){$("nav").className="nav";$("nav").hidden=activeMode;$("nav").innerHTML=[["today","house","Hoje"],["plan","calendar","Plano"],["progress","chart","Progresso"]].map(([id,ic,txt])=>'<button type="button" data-action="nav" data-view="'+id+'" aria-pressed="'+(view===id)+'">'+icon(ic)+'<span>'+txt+'</span>'+(view===id?'<span class="active-indicator"></span>':'<span style="height:4px"></span>')+'</button>').join("");}
+const header=(title,sub)=>'<header class="header"><div><p class="muted">'+esc(sub)+'</p><h1>'+esc(title)+'</h1></div>'+action("settings",icon("settings"),"icon-btn",'aria-label="Configurações"')+'</header>';
+function renderToday(){
+ const d=dayById(selectedId),list=planFor(d.id,focusDate),s=active(),finished=sessionFor(today(),d.id);
+ let info=d.type==="strength"?list.length+" exercícios · "+list.reduce((a,x)=>a+x.sets,0)+" séries":d.type==="cardio"?"Esteira ou bicicleta":"Um dia de recuperação";
+ let btn=s?action("resume","Retomar treino","button primary full"):finished?action("new-session","Treinar novamente","button ghost full"):d.type==="rest"?action("record-rest","Registrar descanso","button primary full"):action("start-session","Iniciar "+(d.type==="cardio"?"cardio":"treino"),"button primary full");
+ if(d.type==="rest"&&finished&&!s)btn='<p class="exercise-primary">Descanso registrado</p>';
+ let html=header("Seu treino",titleCase(dayName(today()))+", "+fromDate(today()).getDate()+" de "+fromDate(today()).toLocaleDateString("pt-BR",{month:"long"}))+weekStrip();
+ if(s)html+='<div class="notice row"><div class="grow">Sessão em andamento: '+esc(s.name)+' · '+fmt(s.date)+'</div>'+action("resume","Retomar","subtle")+'</div>';
+ html+='<section class="hero"><div class="hero-top"><div><p class="eyebrow">'+esc(d.name)+'</p><h2>'+esc(d.focus)+'</h2></div>'+(d.level?'<span class="pill level">'+esc(d.level)+'</span>':"")+'</div><p class="muted">'+info+'</p>'+(d.type==="strength"?segments(5,finished?.items?.filter(doneExercise).length||0):"")+(finished?'<p class="exercise-primary">✓ Sessão registrada</p>':'<p class="tiny">'+esc(focusDate===today()?phaseLabel():"Treino selecionado · registro de hoje")+'</p>')+btn+'</section>';
+ if(d.type==="strength")html+='<section class="section"><div class="section-heading"><h2>Exercícios</h2><span class="muted">5</span></div><div class="exercise-list">'+list.map((x,i)=>exerciseRow(x,i,"preview",d.id)).join("")+'</div></section>';
+ if(d.type==="cardio")html+='<section class="section"><h2 class="section-title">Sua sessão</h2><div class="card stack"><p><strong>Caminhada inclinada ou bicicleta</strong></p><p class="muted">Comece em ritmo confortável e avalie sua recuperação antes de aumentar duração ou intensidade.</p>'+(d.mobility?'<p><strong>Mobilidade</strong></p><p class="muted">Quadril, tornozelos, ombros e coluna torácica.</p>':"")+'</div></section>';
+ if(d.type==="rest")html+='<section class="section card"><h2>Recuperação</h2><p class="muted" style="margin-top:8px">Descanso sem obrigação de treinar. Retome quando se sentir recuperada.</p></section>';
+ return html;
 }
-if (!state.routine.length) state.routine = defaultRoutine;
-
-function save() {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(state));
-    byId('error').hidden = true;
-  } catch {
-    byId('error').hidden = false;
-  }
+function renderPlan(){return header("Seu plano",phaseLabel())+'<div class="notice">4 dias de musculação · 2 de cardio · 1 de descanso. Séries de readaptação ajustadas automaticamente nas duas primeiras semanas.</div><section class="section">'+DAYS.map(d=>'<details class="card day-plan" '+(d.id===selectedId?"open":"")+'><summary><div><h3>'+esc(d.name)+'</h3><p class="tag">'+esc(d.focus)+' · '+weekdays[d.weekday]+'</p></div>'+chev+'</summary>'+(d.type==="strength"?planFor(d.id,today()).map((x,i)=>exerciseRow(x,i,"plan-exercise",d.id)).join(""):d.type==="cardio"?'<p class="muted">Caminhada inclinada ou bicicleta'+(d.mobility?" e mobilidade.":".")+'</p>':'<p class="muted">Dia de descanso.</p>')+'</details>').join("")+'</section>'+action("reset-plan","Restaurar ficha padrão","button ghost full");}
+function createSession(d){
+ if(d.type==="rest")return;
+ if(!state.startDate)state.startDate=today();let id=sessionId(),date=today();
+ let s={id,date,plannedDate:focusDate,dayId:d.id,name:d.name,type:d.type,status:"active",startedAt:new Date().toISOString(),index:0,notes:"",items:[]};
+ if(d.type==="strength")s.items=planFor(d.id,date).map(x=>({exerciseId:x.id,name:x.name,primary:x.primary,reps:x.reps,rest:x.rest,sets:Array.from({length:x.sets},()=>({kg:"",reps:"",done:false}))}));
+ if(d.type==="cardio")s.cardio={modality:"Caminhada inclinada",minutes:"",intensity:"Moderada",inclination:"",resistance:"",mobility:false};
+ state.sessions[id]=s;state.activeId=id;activeMode=true;persist();render();
 }
-
-function element(tag, text, parent) {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  parent.append(node);
-  return node;
+function lastLoad(id,exclude){
+ for(const s of sessions().filter(x=>x.id!==exclude).sort((a,b)=>b.startedAt.localeCompare(a.startedAt)))for(const item of [...(s.items||[]),...(s.archivedItems||[])])if(item.exerciseId===id){let l=item.sets.filter(x=>x.done&&x.kg!=="");if(l.length)return l.at(-1).kg;}
+ for(const [,d] of Object.entries(state.legacyDays).sort((a,b)=>b[0].localeCompare(a[0])))for(const r of Object.values(d.exercises||{}))if(r.name?.toLowerCase()===CATALOG[id].name.toLowerCase()&&r.load!=="")return r.load;return "";
 }
-
-function renderProgress() {
-  const targets = state.routine;
-  const day = state.days[today]?.exercises ?? {};
-  const done = targets.reduce((count, exercise, index) =>
-    count + (day[index]?.done ?? []).slice(0, exercise.sets).filter(Boolean).length, 0);
-  const total = targets.reduce((count, exercise) => count + exercise.sets, 0);
-  const bar = byId('progress-bar');
-  bar.hidden = !total;
-  if (total) {
-    bar.max = total;
-    bar.value = done;
-  }
-  byId('celebration').hidden = !total || done !== total;
-  byId('progress').textContent = !total ? 'Adicione seus exercícios para começar.' :
-    done === total ? 'Treino concluído! Napoleão comemora com você. ♡' : done + ' de ' + total + ' séries concluídas';
+function timerHTML(){return '<div id="timer" class="timer"><div><span class="tiny">DESCANSO</span><div id="clock" style="font-variant-numeric:tabular-nums;font-size:22px;font-weight:750">0:00</div></div><div class="row">'+action("timer-reset","Reiniciar","button ghost")+action("timer-toggle",timerDeadline?"Parar":"Iniciar","button primary",'id="timer-toggle"')+'</div></div>';}
+function renderActive(){
+ const s=active();if(!s){activeMode=false;return renderToday();}if(s.type==="cardio")return renderCardio(s);
+ let i=Math.max(0,Math.min(s.index||0,s.items.length-1));s.index=i;let item=s.items[i],e=CATALOG[item.exerciseId],done=s.items.filter(doneExercise).length,last=lastLoad(e.id,s.id);
+ return '<header class="row active-header">'+action("pause",icon("back"),"icon-btn",'aria-label="Voltar"')+'<div class="grow"><p class="eyebrow">'+esc(s.name)+'</p><h1>Treino em andamento</h1></div><strong class="accent">'+done+'/5</strong></header>'+segments(5,done)+'<p class="progress-note">'+sessionDone(s)+' de '+sessionTotal(s)+' séries concluídas</p>'+timerHTML()+
+ '<section class="work-card"><p class="eyebrow">Exercício '+(i+1)+' de 5</p><h2>'+esc(e.name)+'</h2><div class="chips">'+e.primary.split(",").map(t=>'<span class="chip">'+esc(t.trim())+'</span>').join("")+'</div><p class="muted" style="margin-top:10px">'+item.sets.length+' séries · '+esc(item.reps)+' repetições</p>'+(last!==""?'<p class="tiny" style="margin-top:5px">Última carga: '+esc(last)+' kg</p>':"")+
+ '<div class="set-head"><span>Série</span><span>kg</span><span>Reps</span><span>Feita</span></div>'+item.sets.map((set,j)=>'<div class="set-row '+(set.done?"checked":"")+'"><span class="set-num">'+(j+1)+'</span><input aria-label="Carga da série '+(j+1)+'" data-set="'+j+'" data-field="kg" type="number" inputmode="decimal" min="0" step="any" value="'+esc(set.kg)+'" placeholder="'+esc(last||"—")+'"><input aria-label="Repetições da série '+(j+1)+'" data-set="'+j+'" data-field="reps" type="number" inputmode="numeric" min="0" max="999" value="'+esc(set.reps)+'" placeholder="—"><button type="button" data-action="toggle-set" data-set="'+j+'" class="check" aria-label="Série '+(j+1)+' concluída" aria-pressed="'+set.done+'">'+(set.done?"✓":"")+'</button></div>').join("")+
+ guide(e)+action("swap-active","↻ Substituir exercício","subtle")+'<div class="actions">'+action("prev-exercise","Anterior","button ghost",i===0?"disabled":"")+action("next-exercise",i===4?"Revisar treino":"Próximo","button primary")+'</div></section><section class="section active-list"><div class="section-heading"><h2>Seu treino</h2><span class="muted">'+done+'/5</span></div>'+s.items.map((it,j)=>exerciseRow({...CATALOG[it.exerciseId],name:it.name},j,"jump-exercise","",(j===i?"current ":"")+(doneExercise(it)?"completed":""))).join("")+'</section><section class="section">'+field("Anotações do treino",'<textarea data-session-field="notes" placeholder="Como você se sentiu?">'+esc(s.notes)+'</textarea>')+action("finish","Finalizar treino","button primary full")+'<div style="margin-top:9px">'+action("pause","Salvar e sair","button ghost full")+'</div></section>';
 }
-
-function renderReference(card, name) {
-  const reference = exerciseReferences.get(exerciseKey(name));
-  if (!reference) return;
-  const button = element('button', '', card);
-  button.className = 'reference';
-  button.setAttribute('aria-label', 'Ampliar imagem de ' + name);
-  const thumbnail = element('span', '', button);
-  thumbnail.className = 'reference-art reference-thumb';
-  thumbnail.style.backgroundPosition = reference.position;
-  thumbnail.setAttribute('aria-hidden', 'true');
-  element('span', 'Ver imagem', button);
-  button.addEventListener('click', () => {
-    byId('reference-title').textContent = name;
-    byId('reference-image').style.backgroundPosition = reference.position;
-    byId('reference-image').setAttribute('aria-label', reference.description);
-    byId('reference-dialog').showModal();
-  });
+function renderCardio(s){let c=s.cardio,d=dayById(s.dayId);return '<header class="row active-header">'+action("pause",icon("back"),"icon-btn",'aria-label="Voltar"')+'<div class="grow"><p class="eyebrow">'+esc(s.name)+'</p><h1>Registrar sessão</h1></div></header><div class="hero"><h2>'+esc(d.focus)+'</h2><p class="muted">Registre o que realmente fez, no seu ritmo.</p></div><section class="section card">'+field("Modalidade",'<select data-cardio="modality">'+["Caminhada inclinada","Bicicleta","Caminhada","Outro"].map(x=>'<option '+(x===c.modality?"selected":"")+'>'+x+'</option>').join("")+'</select>')+field("Duração (minutos)",input("number",'data-cardio="minutes" inputmode="numeric" min="1" max="600" value="'+esc(c.minutes)+'" placeholder="—"'))+field("Intensidade percebida",'<select data-cardio="intensity">'+["Leve","Moderada","Vigorosa"].map(x=>'<option '+(x===c.intensity?"selected":"")+'>'+x+'</option>').join("")+'</select>')+field(c.modality==="Bicicleta"?"Resistência (opcional)":"Inclinação (opcional, %)",input("number",'data-cardio="'+(c.modality==="Bicicleta"?"resistance":"inclination")+'" min="0" step="any" inputmode="decimal" value="'+esc(c.modality==="Bicicleta"?c.resistance:c.inclination)+'"'))+(d.mobility?'<label class="toggle"><span>Mobilidade realizada</span><input type="checkbox" data-cardio="mobility" '+(c.mobility?"checked":"")+'></label>':"")+field("Anotações",'<textarea data-session-field="notes" placeholder="Como você se sentiu?">'+esc(s.notes)+'</textarea>')+'</section><div class="section stack">'+action("finish","Concluir sessão","button primary full")+action("pause","Salvar e sair","button ghost full")+'</div>';}
+const entriesDate=date=>sessions().filter(s=>s.date===date).sort((a,b)=>a.startedAt.localeCompare(b.startedAt));
+const legacyEntries=date=>Object.values(state.legacyDays[date]?.exercises||{}).filter(x=>x.load!==""||x.done?.some(Boolean));
+const recorded=date=>entriesDate(date).length>0||legacyEntries(date).length>0;
+function recordHtml(s){
+ let body="";
+ if(s.type==="strength")body=[...s.items,...(s.archivedItems||[])].filter(x=>x.sets.some(a=>a.done||a.kg!==""||a.reps!=="")).map(x=>'<div class="row"><span class="grow">'+esc(x.name)+'</span><span class="muted">'+x.sets.filter(a=>a.done).length+'/'+x.sets.length+' séries'+(x.sets.some(a=>a.kg!=="")?' · '+esc([...new Set(x.sets.filter(a=>a.kg!=="").map(a=>a.kg))].join("/"))+' kg':"")+'</span></div>').join("");
+ if(s.type==="cardio")body='<p class="muted">'+esc(s.cardio.modality)+' · '+esc(s.cardio.minutes||"—")+' min · '+esc(s.cardio.intensity)+(s.cardio.mobility?" · Mobilidade":"")+'</p>';
+ return '<div class="record"><div class="row between"><h3>'+esc(s.name)+'</h3><span class="tiny">'+(s.status==="completed"?"Concluído":"Em andamento")+'</span></div>'+body+(s.notes?'<p class="tiny">'+esc(s.notes)+'</p>':"")+'</div>';
 }
-
-function renderToday() {
-  byId('date').textContent = dateValue(today).toLocaleDateString('pt-BR', { dateStyle: 'full' });
-  const ordinal = key => Date.parse(key + 'T00:00:00Z') / 86400000;
-  const week = Math.floor((ordinal(today) - ordinal(state.cycle)) / 7) + 1;
-  byId('week').hidden = !state.cycle;
-  byId('week').textContent = !state.cycle ? '' : week < 1 ? 'Ciclo começa em ' + dateLabel(state.cycle) :
-    week > 8 ? 'Ciclo de oito semanas encerrado' : 'Semana ' + week + ' de 8';
-  const container = byId('exercises');
-  container.replaceChildren();
-  state.routine.forEach((exercise, index) => {
-    const card = element('article', '', container);
-    card.className = 'exercise';
-    const heading = element('div', '', card);
-    heading.className = 'exercise-heading';
-    const summary = element('div', '', heading);
-    element('h3', exercise.name, summary);
-    element('p', seriesLabel(exercise.sets) + ' · ' + exercise.reps + ' repetições', summary);
-    renderReference(heading, exercise.name);
-    const controls = element('div', '', card);
-    controls.className = 'exercise-controls';
-    const buttons = element('div', '', controls);
-    buttons.className = 'sets';
-    const label = element('label', 'Carga (kg)', controls);
-    const load = element('input', '', label);
-    load.type = 'number';
-    load.min = '0';
-    load.step = 'any';
-    load.inputMode = 'decimal';
-    const initial = state.days[today]?.exercises[index];
-    const record = () => {
-      const day = state.days[today] ??= { exercises: {} };
-      return day.exercises[index] ??= { name: exercise.name, load: '', done: [] };
-    };
-    load.value = initial?.load ?? '';
-    load.addEventListener('input', () => {
-      if (load.validity.valid) {
-        record().load = load.value;
-        save();
-      }
-    });
-    for (let set = 0; set < exercise.sets; set++) {
-      const button = element('button', 'Série ' + (set + 1), buttons);
-      button.setAttribute('aria-label', exercise.name + ', série ' + (set + 1));
-      button.setAttribute('aria-pressed', String(Boolean(initial?.done[set])));
-      button.addEventListener('click', () => {
-        const entry = record();
-        entry.done[set] = !entry.done[set];
-        if (entry.done[set] && !state.cycle) {
-          state.cycle = today;
-          byId('cycle').value = today;
-          byId('week').textContent = 'Semana 1 de 8';
-          byId('week').hidden = false;
-        }
-        button.setAttribute('aria-pressed', String(entry.done[set]));
-        save();
-        renderProgress();
-      });
-    }
-  });
-  renderProgress();
+function calendar(){const first=fromDate(calendarMonth+"-01");if(!Number.isFinite(+first))return "";let html=["D","S","T","Q","Q","S","S"].map(x=>'<span class="weekday">'+x+'</span>').join("")+"<span></span>".repeat(first.getDay());let d=new Date(first);while(dateKey(d).startsWith(calendarMonth)){let k=dateKey(d);html+='<button class="'+(recorded(k)?"logged":"")+'" aria-pressed="'+(historyDate===k)+'" data-action="history-day" data-date="'+k+'" aria-label="'+fmt(k)+'">'+d.getDate()+'</button>';d.setDate(d.getDate()+1);}return html;}
+function loadsHtml(){
+ const options=EXERCISES.map(e=>'<option value="'+e.id+'" '+(loadFilter===e.id?"selected":"")+'>'+esc(e.name)+'</option>').join("");
+ let legacyNames=[...new Set(Object.values(state.legacyDays).flatMap(d=>Object.values(d.exercises||{}).map(r=>r.name)))].filter(name=>name&&!EXERCISES.some(e=>e.name.toLowerCase()===name.toLowerCase()));
+ let values=[];if(loadFilter){
+ for(const s of sessions())for(const item of [...(s.items||[]),...(s.archivedItems||[])])if(item.exerciseId===loadFilter){let ls=item.sets.filter(x=>x.kg!==""&&(x.done||x.reps!==""));if(ls.length)values.push({date:s.date,value:ls.map(x=>x.kg+" kg"+(x.reps?" × "+x.reps:"")).join(" · ")});}
+ const name=loadFilter.startsWith("legacy:")?loadFilter.slice(7):CATALOG[loadFilter]?.name;
+ for(const [date,d] of Object.entries(state.legacyDays))for(const x of Object.values(d.exercises||{}))if(x.name?.toLowerCase()===name?.toLowerCase()&&x.load!=="")values.push({date,value:x.load+" kg · registro anterior"});
+ values.sort((a,b)=>b.date.localeCompare(a.date));}
+ return '<section class="section card"><h2>Cargas por exercício</h2>'+field("Exercício",'<select id="load-filter"><option value="">Selecione um exercício</option>'+options+legacyNames.map(n=>'<option value="legacy:'+esc(n)+'" '+(loadFilter==="legacy:"+n?"selected":"")+'>'+esc(n)+' (ficha anterior)</option>').join("")+'</select>')+(loadFilter?'<div class="history-list">'+(values.length?values.map(x=>'<div class="row between"><span class="muted">'+fmt(x.date)+'</span><span>'+esc(x.value)+'</span></div>').join(""):'<p class="empty">Nenhuma carga registrada para este exercício.</p>')+'</div>':"")+'</section>';
 }
-
-byId('cycle').value = state.cycle || today;
-for (let index = 0; index < 5; index++) {
-  const field = element('fieldset', '', byId('fields'));
-  element('legend', 'Exercício ' + (index + 1), field);
-  const exercise = state.routine[index];
-  for (const [name, title, type, value] of [
-    ['name', 'Nome', 'text', exercise?.name ?? ''],
-    ['sets', 'Séries', 'number', exercise?.sets ?? 3],
-    ['reps', 'Repetições', 'text', exercise?.reps ?? '']
-  ]) {
-    const label = element('label', title + ' ', field);
-    const input = element('input', '', label);
-    Object.assign(input, { name: name + index, type, value, required: true, maxLength: 80 });
-    if (type === 'number') Object.assign(input, { min: '1', max: '20' });
-  }
+function renderProgress(){
+ const start=dateKey(weekStart(today())),weekEnd=weekStart(today());weekEnd.setDate(weekEnd.getDate()+6);const end=dateKey(weekEnd);
+ const thisWeek=sessions().filter(s=>s.status==="completed"&&s.date>=start&&s.date<=end&&s.type!=="rest"),workouts=thisWeek.filter(s=>s.type==="strength").length,cardio=thisWeek.filter(s=>s.type==="cardio").reduce((a,s)=>a+Number(s.cardio.minutes||0),0);
+ const records=entriesDate(historyDate),legacy=legacyEntries(historyDate),body=state.body.slice().sort((a,b)=>b.date.localeCompare(a.date));
+ return header("Seu progresso","Seu histórico, no seu ritmo")+'<div class="stat-grid"><div class="stat"><span class="tiny">Treinos nesta semana</span><strong>'+workouts+'</strong></div><div class="stat"><span class="tiny">Cardio nesta semana</span><strong>'+cardio+' <small style="font-size:13px">min</small></strong></div></div><section class="section card"><div class="row between month-head"><h2>Histórico</h2><input type="month" id="history-month" value="'+esc(calendarMonth)+'" aria-label="Mês"></div><div class="calendar">'+calendar()+'</div><p class="muted" style="margin-top:15px">'+fmt(historyDate)+'</p>'+(records.length||legacy.length?records.map(recordHtml).join("")+(legacy.length?'<div class="record"><h3>Ficha anterior</h3>'+legacy.map(x=>'<div class="row"><span class="grow">'+esc(x.name)+'</span><span class="muted">'+(x.done?.filter(Boolean).length||0)+' séries'+(x.load!==""?" · "+esc(x.load)+" kg":"")+'</span></div>').join("")+'</div>':""):'<p class="empty">Nenhum registro neste dia.</p>')+'</section>'+loadsHtml()+'<section class="section card"><div class="section-heading"><h2>Registros corporais</h2>'+action("add-body","Adicionar","subtle")+'</div><p class="muted">Opcional, como referência pessoal.</p>'+(body.length?'<div class="history-list">'+body.map(x=>'<div class="row between"><div><span>'+fmt(x.date)+'</span><p class="tiny">'+esc(x.notes||"")+'</p></div><strong>'+esc(x.weight)+' kg</strong></div>').join("")+'</div>':'<p class="empty">Nenhum registro.</p>')+'</section>';
 }
-
-byId('routine').addEventListener('submit', event => {
-  event.preventDefault();
-  const form = new FormData(event.currentTarget);
-  const routine = Array.from({ length: 5 }, (_, index) => ({
-    name: form.get('name' + index).trim(),
-    sets: Number(form.get('sets' + index)),
-    reps: form.get('reps' + index).trim()
-  }));
-  if (routine.some(exercise => !exercise.name || !exercise.reps)) {
-    alert('Preencha o nome e as repetições de todos os exercícios.');
-    return;
-  }
-  applyRoutine(routine, byId('cycle').value);
+function render(){document.body.classList.toggle("active",activeMode);$("app").innerHTML=activeMode?renderActive():view==="plan"?renderPlan():view==="progress"?renderProgress():renderToday();renderNav();updateTimer();}
+function modal(content){let m=$("modal");m.innerHTML=action("close-modal",icon("close"),"icon-btn modal-close",'aria-label="Fechar"')+content;if(!m.open)m.showModal();}
+function preview(day,index,edit=false){const entry=state.plan[day][index],e=CATALOG[entry.id];modal('<p class="eyebrow">'+esc(dayById(day).name)+'</p><h2 class="modal-title">'+esc(e.name)+'</h2><p class="exercise-primary">'+esc(e.primary)+'</p><p class="muted">'+esc(e.secondary==="—"?"":e.secondary)+'</p>'+guide(e)+(edit?'<div class="edit-grid">'+field("Séries",input("number",'id="edit-sets" min="1" max="20" value="'+entry.sets+'"'))+field("Repetições",input("text",'id="edit-reps" maxlength="30" value="'+esc(entry.reps)+'"'))+'</div><div class="modal-actions">'+action("save-edit","Salvar ajustes","button primary",'data-day="'+day+'" data-index="'+index+'"')+action("swap-plan","Substituir na ficha","button ghost",'data-day="'+day+'" data-index="'+index+'"')+'</div>':'<div class="modal-actions">'+action("swap-plan","Alterar na ficha","button ghost",'data-day="'+day+'" data-index="'+index+'"')+'</div>'));}
+function swapDialog(id,day,index,isActive){const e=CATALOG[id],alt=CATALOG[e.alternative];if(!alt){toast("Nenhuma alternativa cadastrada.");return;}modal('<h2 class="modal-title">Substituir exercício</h2><p class="muted">'+esc(e.name)+'</p><section class="section card"><p class="eyebrow">Alternativa equivalente</p><h3 style="margin-top:6px">'+esc(alt.name)+'</h3><p class="exercise-primary">'+esc(alt.primary)+'</p>'+guide(alt)+'</section><div class="modal-actions">'+(isActive?action("confirm-swap-once","Substituir somente hoje","button primary",'data-id="'+alt.id+'" data-index="'+index+'"'):"")+action("confirm-swap-plan","Substituir na ficha"+(isActive?" e hoje":""),isActive?"button ghost":"button primary",'data-id="'+alt.id+'" data-day="'+esc(day)+'" data-index="'+index+'" data-active="'+isActive+'"')+'</div>');}
+function swapItem(s,index,id){const old=s.items[index],e=CATALOG[id];if(old.sets.some(x=>x.done||x.kg!==""||x.reps!==""))(s.archivedItems??=[]).push(old);s.items[index]={exerciseId:id,name:e.name,primary:e.primary,reps:e.reps,rest:e.rest,sets:Array.from({length:old.sets.length},()=>({kg:"",reps:"",done:false}))};}
+function setupSettings(){modal('<h2 class="modal-title">Configurações</h2><p class="muted">Dados salvos neste dispositivo.</p>'+field("Início do ciclo",input("date",'id="start-date" value="'+esc(state.startDate||today())+'"'))+'<label class="toggle"><span>Cronômetro automático após cada série</span><input type="checkbox" id="auto-rest" '+(state.settings.autoRest?"checked":"")+'></label><div class="modal-actions">'+action("save-settings","Salvar","button primary")+action("export","Exportar backup","button ghost")+'</div>');}
+function startTimer(seconds){timerLeft=seconds;timerDeadline=Date.now()+seconds*1000;updateTimer();}
+function stopTimer(){timerLeft=Math.max(0,Math.ceil((timerDeadline-Date.now())/1000))||timerLeft;timerDeadline=0;updateTimer();}
+function updateTimer(){if(timerDeadline){timerLeft=Math.max(0,Math.ceil((timerDeadline-Date.now())/1000));if(!timerLeft){timerDeadline=0;toast("Descanso concluído.");}}const clock=$("clock");if(clock)clock.textContent=Math.floor(timerLeft/60)+":"+String(timerLeft%60).padStart(2,"0");const b=$("timer-toggle");if(b)b.textContent=timerDeadline?"Parar":"Iniciar";}
+const scrollTop=()=>window.scrollTo({top:0,behavior:"instant"});
+function finishSession(){const s=active();if(!s)return;if(s.type==="cardio"&&(!Number.isFinite(Number(s.cardio.minutes))||Number(s.cardio.minutes)<1||Number(s.cardio.minutes)>600)){toast("Informe uma duração válida em minutos.");return;}if(s.type==="strength"&&sessionDone(s)<sessionTotal(s)){modal('<h2 class="modal-title">Finalizar treino?</h2><p>Você registrou '+sessionDone(s)+' de '+sessionTotal(s)+' séries. As séries não concluídas continuarão no histórico como pendentes.</p><div class="modal-actions">'+action("confirm-finish","Finalizar mesmo assim","button primary")+action("close-modal","Continuar treino","button ghost")+'</div>');return;}completeSession();}
+function completeSession(){const s=active();if(!s)return;s.status="completed";s.finishedAt=new Date().toISOString();state.activeId=null;timerDeadline=0;timerLeft=0;activeMode=false;view="today";focusDate=s.plannedDate||today();selectedId=s.dayId;persist();if($("modal").open)$("modal").close();render();scrollTop();toast("Sessão concluída. Registro salvo!");}
+document.addEventListener("click",event=>{
+ const b=event.target.closest("button[data-action]");if(!b)return;const a=b.dataset.action,day=b.dataset.day,index=Number(b.dataset.index),s=active(),m=$("modal");let redraw=false;
+ if(a==="nav"){view=b.dataset.view;activeMode=false;render();scrollTop();return;}
+ if(a==="select-day"){selectedId=day;focusDate=b.dataset.date;redraw=true;}
+ if(a==="settings"){setupSettings();return;}
+ if(a==="close-modal"){m.close();return;}
+ if(a==="preview"||a==="plan-exercise"){preview(day,index,a==="plan-exercise");return;}
+ if(a==="save-edit"){const sets=Number($("edit-sets").value),reps=$("edit-reps").value.trim();if(!Number.isInteger(sets)||sets<1||sets>20||!reps){toast("Preencha séries e repetições válidas.");return;}state.plan[day][index]={...state.plan[day][index],sets,reps};persist();m.close();redraw=true;}
+ if(a==="swap-plan"){swapDialog(state.plan[day][index].id,day,index,false);return;}
+ if(a==="swap-active"&&s){swapDialog(s.items[s.index].exerciseId,s.dayId,s.index,true);return;}
+ if(a==="confirm-swap-once"&&s){swapItem(s,index,b.dataset.id);persist();m.close();redraw=true;toast("Exercício substituído nesta sessão.");}
+ if(a==="confirm-swap-plan"){const alt=CATALOG[b.dataset.id],old=state.plan[day][index];state.plan[day][index]={id:alt.id,sets:old.sets,reps:alt.reps};if(b.dataset.active==="true"&&s)swapItem(s,index,alt.id);persist();m.close();redraw=true;toast("Ficha atualizada.");}
+ if(a==="reset-plan"){modal('<h2 class="modal-title">Restaurar ficha?</h2><p>As alterações dos exercícios serão removidas da ficha. O histórico continua salvo.</p><div class="modal-actions">'+action("confirm-reset","Restaurar","button primary")+action("close-modal","Cancelar","button ghost")+'</div>');return;}
+ if(a==="confirm-reset"){state.plan=defaultPlan();persist();m.close();redraw=true;}
+ if(a==="save-settings"){state.startDate=$("start-date").value||"";state.settings.autoRest=$("auto-rest").checked;persist();m.close();redraw=true;}
+ if(a==="export"){let blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="susu-workout-backup-"+today()+".json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;}
+ if(a==="start-session"||a==="new-session"){if(s){activeMode=true;render();return;}createSession(dayById(selectedId));scrollTop();return;}
+ if(a==="record-rest"&&!s){const id=sessionId();state.sessions[id]={id,date:today(),plannedDate:focusDate,dayId:"rest",name:"Rest Day",type:"rest",status:"completed",startedAt:new Date().toISOString(),finishedAt:new Date().toISOString()};persist();redraw=true;toast("Descanso registrado.");}
+ if(a==="resume"&&s){activeMode=true;render();scrollTop();return;}
+ if(a==="pause"){activeMode=false;view="today";render();scrollTop();return;}
+ if(a==="toggle-set"&&s){const item=s.items[s.index],set=item.sets[Number(b.dataset.set)];set.done=!set.done;persist();if(set.done&&state.settings.autoRest)startTimer(item.rest);redraw=true;}
+ if(a==="prev-exercise"&&s){s.index=Math.max(0,s.index-1);persist();redraw=true;scrollTop();}
+ if(a==="next-exercise"&&s){if(s.index===s.items.length-1){modal('<h2 class="modal-title">Revisão do treino</h2><p>'+s.items.filter(doneExercise).length+' de '+s.items.length+' exercícios completos · '+sessionDone(s)+' de '+sessionTotal(s)+' séries.</p><div class="modal-actions">'+action("finish","Finalizar treino","button primary")+action("close-modal","Continuar","button ghost")+'</div>');return;}s.index++;persist();redraw=true;scrollTop();}
+ if(a==="jump-exercise"&&s){s.index=index;persist();redraw=true;scrollTop();}
+ if(a==="timer-toggle"&&s){if(timerDeadline)stopTimer();else startTimer(timerLeft||s.items[s.index].rest);return;}
+ if(a==="timer-reset"&&s){startTimer(s.items[s.index].rest);return;}
+ if(a==="finish"){if(m.open)m.close();finishSession();return;}
+ if(a==="confirm-finish"){completeSession();return;}
+ if(a==="history-day"){historyDate=b.dataset.date;redraw=true;}
+ if(a==="add-body"){modal('<h2 class="modal-title">Registro corporal</h2><p class="muted">Opcional, sem meta obrigatória.</p>'+field("Data",input("date",'id="body-date" value="'+today()+'"'))+field("Peso (kg)",input("number",'id="body-weight" min="1" max="500" step="any" inputmode="decimal" placeholder="—"'))+field("Anotação / medidas (opcional)",'<textarea id="body-notes" maxlength="300"></textarea>')+'<div class="modal-actions">'+action("save-body","Salvar registro","button primary")+'</div>');return;}
+ if(a==="save-body"){let date=$("body-date").value,weight=Number($("body-weight").value);if(!date||!Number.isFinite(weight)||weight<=0||weight>500){toast("Informe data e peso válidos.");return;}state.body.push({date,weight,notes:$("body-notes").value.trim()});persist();m.close();redraw=true;}
+ if(redraw)render();
 });
-
-byId('use-default').addEventListener('click', () => {
-  for (const [index, exercise] of defaultRoutine.entries()) {
-    for (const field of ['name', 'sets', 'reps']) {
-      byId('routine').elements.namedItem(field + index).value = exercise[field];
-    }
-  }
-  byId('save-routine').focus();
+document.addEventListener("input",e=>{
+ const t=e.target,s=active();if(!s)return;
+ if(t.dataset.set!==undefined&&t.dataset.field&&t.validity.valid){s.items[s.index].sets[Number(t.dataset.set)][t.dataset.field]=t.value;persist();}
+ if(t.dataset.sessionField){s[t.dataset.sessionField]=t.value;persist();}
+ if(t.dataset.cardio&&t.type!=="checkbox"&&t.tagName!=="SELECT"&&t.validity.valid){s.cardio[t.dataset.cardio]=t.value;persist();}
 });
-
-function applyRoutine(routine, cycle) {
-  const day = state.days[today];
-  if (day) {
-    const unmatched = Object.values(day.exercises);
-    const updated = {};
-    for (const [index, exercise] of routine.entries()) {
-      const match = unmatched.findIndex(entry => exerciseKey(entry.name) === exerciseKey(exercise.name));
-      if (match >= 0) {
-        const [entry] = unmatched.splice(match, 1);
-        updated[index] = { ...entry, name: exercise.name };
-      }
-    }
-    unmatched.forEach((entry, index) => { updated['previous:' + index] = entry; });
-    day.exercises = updated;
-  }
-  state.routine = routine;
-  state.cycle = cycle;
-  save();
-  renderToday();
-  show('today');
-}
-
-const entries = day => Object.values(day?.exercises ?? {}).filter(entry => entry.done.some(Boolean) || entry.load !== '');
-let selectedDay = today;
-byId('month').value = today.slice(0, 7);
-
-function renderLoads() {
-  const name = byId('exercise-select').value;
-  const list = byId('loads');
-  list.replaceChildren();
-  for (const key of Object.keys(state.days).sort()) {
-    for (const entry of entries(state.days[key])) {
-      if (entry.name === name && entry.load !== '') element('li', dateLabel(key) + ' · ' + entry.load + ' kg', list);
-    }
-  }
-  if (!list.children.length) element('li', 'Nenhuma carga registrada.', list);
-}
-
-function renderHistory() {
-  const month = byId('month').value;
-  const grid = byId('calendar');
-  grid.replaceChildren();
-  for (const weekday of ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']) element('span', weekday, grid);
-  if (month) {
-    const first = dateValue(month + '-01');
-    for (let offset = 0; offset < first.getDay(); offset++) element('span', '', grid);
-    for (const date = first; dateKey(date).startsWith(month + '-'); date.setDate(date.getDate() + 1)) {
-      const key = dateKey(date);
-      const button = element('button', String(date.getDate()), grid);
-      const hasRecord = entries(state.days[key]).length > 0;
-      button.classList.toggle('logged', hasRecord);
-      button.setAttribute('aria-label', dateLabel(key) + (hasRecord ? ', com registro' : ''));
-      button.setAttribute('aria-pressed', String(key === selectedDay));
-      button.addEventListener('click', () => {
-        selectedDay = key;
-        renderHistory();
-        grid.querySelector('[aria-pressed=true]')?.focus();
-      });
-    }
-  }
-  const details = byId('records');
-  details.replaceChildren();
-  if (selectedDay.startsWith(month + '-')) {
-    element('h3', dateLabel(selectedDay), details);
-    const records = entries(state.days[selectedDay]);
-    if (!records.length) element('p', 'Sem registros neste dia.', details);
-    for (const record of records) {
-      element('p', record.name + ' · ' + seriesLabel(record.done.filter(Boolean).length) +
-        (record.load === '' ? '' : ' · ' + record.load + ' kg'), details);
-    }
-  }
-  const select = byId('exercise-select');
-  const previous = select.value;
-  const names = new Set(state.routine.map(exercise => exercise.name));
-  Object.values(state.days).flatMap(entries).forEach(entry => names.add(entry.name));
-  select.replaceChildren();
-  for (const name of names) element('option', name, select);
-  if (names.has(previous)) select.value = previous;
-  renderLoads();
-}
-
-function show(view) {
-  for (const button of document.querySelectorAll('[data-view]')) {
-    const active = button.dataset.view === view;
-    button.setAttribute('aria-pressed', String(active));
-    byId(button.dataset.view).hidden = !active;
-  }
-  if (view !== 'today') byId('workout-music').open = false;
-  if (view === 'history') renderHistory();
-  window.scrollTo(0, 0);
-}
-
-byId('workout-music').addEventListener('toggle', event => {
-  const player = byId('music-player');
-  if (event.currentTarget.open) {
-    const frame = element('iframe', '', player);
-    frame.title = 'Work Bitch — Britney Spears (player do YouTube)';
-    frame.src = 'https://www.youtube-nocookie.com/embed/ra-h_p-vD2s?playsinline=1';
-    frame.allow = 'encrypted-media; fullscreen; picture-in-picture';
-    frame.referrerPolicy = 'strict-origin-when-cross-origin';
-    frame.allowFullscreen = true;
-  } else {
-    player.replaceChildren();
-  }
+document.addEventListener("change",e=>{
+ const t=e.target,s=active();
+ if(t.id==="history-month"){calendarMonth=t.value||today().slice(0,7);historyDate=calendarMonth+"-01";render();}
+ if(t.id==="load-filter"){loadFilter=t.value;render();}
+ if(s&&t.dataset.cardio&&(t.type==="checkbox"||t.tagName==="SELECT")){s.cardio[t.dataset.cardio]=t.type==="checkbox"?t.checked:t.value;persist();if(t.dataset.cardio==="modality")render();}
 });
-
-document.querySelectorAll('[data-view]').forEach(button =>
-  button.addEventListener('click', () => show(button.dataset.view)));
-byId('month').addEventListener('change', () => {
-  if (byId('month').value) selectedDay = byId('month').value + '-01';
-  renderHistory();
-});
-byId('exercise-select').addEventListener('change', renderLoads);
-
-let deadline = 0;
-let remaining = Number(byId('seconds').value);
-function tick() {
-  const current = dateKey();
-  if (today !== current) {
-    today = current;
-    renderToday();
-  }
-  if (deadline) remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-  const seconds = remaining;
-  if (deadline && seconds === 0) {
-    deadline = 0;
-    byId('timer-status').textContent = 'Descanso concluído.';
-    byId('stop').disabled = true;
-  }
-  const formatted = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-  if (byId('clock').textContent !== formatted) byId('clock').textContent = formatted;
-}
-byId('seconds').addEventListener('input', () => {
-  if (!deadline && byId('seconds').validity.valid) remaining = Number(byId('seconds').value);
-});
-byId('start').addEventListener('click', () => {
-  if (!byId('seconds').reportValidity() || !Number(byId('seconds').value)) return;
-  deadline = Date.now() + Number(byId('seconds').value) * 1000;
-  byId('stop').disabled = false;
-  byId('timer-status').textContent = '';
-  tick();
-});
-byId('stop').addEventListener('click', () => {
-  deadline = 0;
-  remaining = byId('seconds').validity.valid ? Number(byId('seconds').value) : 60;
-  byId('stop').disabled = true;
-  byId('timer-status').textContent = 'Cronômetro parado.';
-  tick();
-});
-document.addEventListener('visibilitychange', tick);
-setInterval(tick, 250);
-renderToday();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error);
+let lastDate=today();setInterval(()=>{updateTimer();if(today()!==lastDate){lastDate=today();if(!activeMode&&view==="today"){focusDate=lastDate;selectedId=DAYS.find(d=>d.weekday===fromDate(lastDate).getDay()).id;render();}}},300);
+render();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(console.warn);
